@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>电量与收入预测</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --color-primary: #016e6b;
+      --color-hover: #004443;
+      --color-text: #143c2f;
+      --color-text-secondary: #6a778f;
+      --background-color: #edf4f5;
+      --border-color: #dfe3ea;
+      --table-border: #d9e1ea;
+      --color-success: #0ab07a;
+      --up: #00b42a;
+      --down: #f53f3f;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      width: 100%; min-height: 100%; color: var(--color-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+      font-size: 14px; line-height: 1.5;
+      background: var(--background-color);
+    }
+    body::after {
+      content: ""; pointer-events: none; z-index: 1;
+      background: url(http://39.106.224.106/assets/background-watermark-CrI_Tcwj.png) 0 100% / contain no-repeat;
+      width: 35vw; height: 50vh; margin: 40px; position: fixed; bottom: 0; left: 0;
+    }
+    #app.app-layout { display: flex; flex-direction: column; min-height: 100%; position: relative; z-index: 2; }
+    .site-header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #fff; padding: 0 24px; height: 56px; flex-shrink: 0;
+      box-shadow: 0 1px 0 var(--border-color);
+    }
+    .header-left { display: flex; align-items: center; gap: 0; }
+    .header-logo { width: 120px; height: auto; display: block; }
+    .header-divider { display: inline-block; width: 1px; height: 24px; background: #016e6b; margin: 0 13px; }
+    .header-title { font-weight: 700; font-size: 20px; margin-right: 8px; color: var(--color-text); }
+    .header-subtitle { color: #016e6b; font-size: 16px; }
+    .header-right { display: flex; align-items: center; gap: 16px; }
+    .header-company { color: #143c2f; font-size: 14px; }
+    .main-pred { flex: 1; min-height: 0; overflow-y: auto; }
+    .admin-container { padding: 14px; }
+    .admin-container-card { background: #fff; border-radius: 8px; min-height: calc(100vh - 90px); padding: 0 16px 20px; box-shadow: 0 3px 9px rgba(45,59,90,0.15); }
+    .filter-bar-primary {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px;
+      padding: 16px 0 8px; border-bottom: 1px solid #eef1f5; margin-bottom: 12px;
+    }
+    .time-range-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+    select.grain-select {
+      height: 36px; padding: 0 28px 0 12px; border: 2px solid var(--color-primary); border-radius: 6px;
+      font-size: 14px; color: #5f6c7f; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23C0C4CC' d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center;
+      appearance: none; cursor: pointer; min-width: 72px;
+    }
+    .grain-panel { display: none; align-items: center; flex-wrap: wrap; gap: 8px 10px; font-size: 14px; color: var(--color-text); }
+    .grain-panel.active { display: inline-flex; }
+    .grain-panel .year-select, .grain-panel .week-pill-select {
+      height: 36px; padding: 0 28px 0 10px; border: 1px solid #d9e1ea; border-radius: 6px; font-size: 13px;
+      color: #5f6c7f; background: #fff; appearance: none; cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%23C0C4CC' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center;
+    }
+    .grain-panel .range-txt { color: #5f6c7f; padding: 0 2px; }
+    .date-range-box, .month-range-box {
+      display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px;
+      border: 1px solid #d9e1ea; border-radius: 6px; background: #fff;
+    }
+    .date-range-box input[type="date"], .month-range-box input[type="month"] {
+      border: none; outline: none; font-size: 13px; color: #5f6c7f; background: transparent; font-family: inherit;
+    }
+    .range-arrow { color: #5f6c7f; font-size: 14px; user-select: none; }
+    .cal-icon { font-size: 14px; opacity: 0.55; line-height: 1; margin-left: 4px; }
+    .hour-range-box {
+      display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+      padding: 6px 12px; border: 1px solid #d9e1ea; border-radius: 6px; background: #fff;
+    }
+    .hour-range-box input[type="date"] { height: 32px; border: 1px solid #e8e8e8; border-radius: 4px; padding: 0 8px; font-size: 13px; color: #5f6c7f; }
+    .hour-range-box select.hour-sel {
+      height: 32px; min-width: 72px; padding: 0 8px; border: 1px solid #e8e8e8; border-radius: 4px; font-size: 13px; color: #5f6c7f;
+    }
+    .pred-params-wrap h2 { font-size: 16px; color: var(--color-primary); margin: 0 0 14px; font-weight: 700; }
+    .pred-params-row1 { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
+    .pred-field-inline { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .pred-field-inline > label { font-size: 13px; color: #5f6c7f; white-space: nowrap; }
+    .pred-params-row1 select,
+    .pred-field-inline input[type="number"],
+    .pred-field-inline input[type="date"] {
+      height: 34px; padding: 0 10px; border: 1px solid #d9e1ea; border-radius: 4px; font-size: 13px; color: #143c2f;
+      min-width: 120px; background: #fff;
+    }
+    .pred-params-row1 select.pred-select-active { border: 2px solid var(--color-primary); padding: 0 9px; }
+    .pred-sub-block { margin-top: 4px; }
+    .pred-sub-title { font-size: 14px; font-weight: 600; color: var(--color-text); margin: 14px 0 10px; }
+    .pred-tou-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 14px;
+    }
+    .pred-tou-grid > div > label { display: block; font-size: 12px; color: #6a778f; margin-bottom: 4px; }
+    .pred-tou-grid input {
+      width: 100%; height: 34px; padding: 0 10px; border: 1px solid #d9e1ea; border-radius: 4px; font-size: 13px;
+    }
+    .pred-act-row { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 4px; align-items: flex-end; }
+    .btn-predict-full {
+      width: 100%; margin-top: 16px; padding: 12px 16px; font-size: 15px; border-radius: 8px; font-weight: 600;
+      background: var(--color-primary); color: #fff; border: none; cursor: pointer;
+    }
+    .btn-predict-full:hover { background: var(--color-hover); }
+    .filter-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 8px 0 14px;
+    }
+    .btn {
+      padding: 7px 14px; border-radius: 4px; border: none; cursor: pointer; font-size: 13px; font-weight: 500; transition: 0.2s;
+    }
+    .btn-primary { background: var(--color-primary); color: #fff; }
+    .btn-primary:hover { background: var(--color-hover); }
+    .btn-ghost { background: #fff; border: 1px solid #acbfd9; color: var(--color-primary); }
+    .btn-ghost:hover { background: #f3f8ff; border-color: #94a8c3; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .content { padding: 0 0 24px; }
+    .card { background: #fff; border: 1px solid var(--table-border); border-radius: 6px; padding: 16px; margin-bottom: 16px; box-shadow: 0 3px 9px rgba(45,59,90,0.08); }
+    .card h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: #143c2f; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+    .tab {
+      padding: 8px 14px; border-radius: 4px; cursor: pointer; color: var(--color-text-secondary); font-size: 14px;
+      background: transparent; border: 1px solid transparent;
+    }
+    .tab:hover { color: var(--color-text); }
+    .tab.active { background: #f5faf9; color: var(--color-primary); border-color: #c5ddd8; font-weight: 600; }
+    .basic-table-container { border: 1px solid var(--table-border); border-radius: 6px; overflow: hidden; box-shadow: 0 3px 9px rgba(45,59,90,0.15); }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th, .data-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #f0f2f5; }
+    .data-table th { color: var(--color-text-secondary); font-weight: 500; background: #fafbfc; }
+    .data-table tr:hover td { background: #f9fbfa; }
+    .tag-up { color: var(--up); }
+    .tag-down { color: var(--down); }
+    .pagination { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 12px; color: var(--color-text-secondary); }
+    .hint { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 8px; }
+    .chart-wrap { position: relative; height: 400px; margin-top: 8px; }
+    .chart-wrap.tall { height: 400px; }
+    .pred-layout { display: grid; grid-template-columns: 1fr 280px; gap: 16px; }
+    @media (max-width: 900px) { .pred-layout { grid-template-columns: 1fr; } }
+    .strategy-item { border: 1px solid var(--table-border); border-radius: 6px; padding: 10px; margin-bottom: 10px; font-size: 12px; background: #fff; }
+    .strategy-item h4 { margin: 0 0 6px; font-size: 12px; color: var(--color-primary); }
+    .strategy-item.adopted { border-color: var(--color-success); }
+    .strategy-item.ignored { border-color: #ccc; opacity: 0.75; }
+    .record-new { animation: rowFlash 1.2s ease; }
+    @keyframes rowFlash { 0% { background: rgba(1,110,107,0.15); } 100% { background: transparent; } }
+    .truncate { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pred-hour-extra { margin-top: 12px; padding: 12px; background: #f7faf9; border: 1px solid #d9e8e4; border-radius: 6px; font-size: 12px; color: var(--color-text-secondary); }
+    .pred-hour-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    .pred-hour-table th, .pred-hour-table td { padding: 6px 8px; border: 1px solid #e8ecef; text-align: center; }
+    .pred-hour-table th { background: #fafbfc; color: var(--color-text-secondary); }
+    .filter-bar .select-field label { display: block; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px; }
+    .filter-bar .select-wrap { position: relative; }
+    .filter-bar .select-field:nth-child(3) .select-trigger { min-width: 280px; }
+    .filter-bar .select-trigger {
+      display: flex; align-items: center; justify-content: space-between;
+      min-width: 200px; height: 38px; padding: 0 12px;
+      border: 1px solid var(--table-border); border-radius: 8px;
+      background: #fff; cursor: pointer; font-size: 14px; color: var(--color-text);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .filter-bar .select-trigger .caret { color: #999; font-size: 10px; margin-left: 8px; }
+    .filter-bar .select-trigger:hover { border-color: #67a98e; }
+    .filter-bar .select-trigger.open {
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 2px rgba(1,110,107,0.18);
+    }
+    .filter-bar .select-dropdown {
+      display: none; position: absolute; left: 0; top: calc(100% + 6px);
+      min-width: 360px; max-width: min(440px, 92vw);
+      background: #fff; border-radius: 8px; border: 1px solid #e8e8e8;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.12); z-index: 200; padding: 12px;
+    }
+    .filter-bar .select-dropdown.show { display: block; }
+    .filter-bar .dd-search {
+      width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--table-border);
+      border-radius: 6px; font-size: 13px; outline: none; margin-bottom: 10px;
+    }
+    .filter-bar .dd-search:focus { border-color: #67a98e; box-shadow: 0 0 0 2px rgba(103,169,142,0.2); }
+    .filter-bar .dd-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+    .filter-bar .dd-actions button {
+      padding: 5px 14px; font-size: 12px; border: 1px solid #d9d9d9; border-radius: 6px;
+      background: #fafafa; color: var(--color-text); cursor: pointer;
+    }
+    .filter-bar .dd-actions button:hover { background: #f0f0f0; border-color: #bfbfbf; }
+    .filter-bar .dd-list { max-height: 280px; overflow-y: auto; border: 1px solid #f0f0f0; border-radius: 6px; }
+    .filter-bar .dd-item {
+      display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+      border-bottom: 1px solid #f5f5f5; cursor: pointer; font-size: 13px; color: #333;
+    }
+    .filter-bar .dd-item:last-child { border-bottom: none; }
+    .filter-bar .dd-item:hover { background: #fafafa; }
+    .filter-bar .dd-item input { margin-top: 3px; flex-shrink: 0; accent-color: var(--color-primary); }
+    .filter-bar .dd-item span { flex: 1; line-height: 1.45; word-break: break-all; }
+    .filter-bar .dd-footer { margin-top: 10px; display: flex; justify-content: flex-end; gap: 8px; }
+    .filter-bar .btn-ok {
+      padding: 6px 18px; border-radius: 6px; border: none; cursor: pointer;
+      background: var(--color-primary); color: #fff; font-size: 13px;
+    }
+    .filter-bar .btn-ok:hover { background: var(--color-hover); }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-layout">
+    <header class="site-header">
+      <div class="header-left">
+        <img class="header-logo" src="http://39.106.224.106/assets/logo-DlpU9_Ir.png" alt="" />
+        <span class="header-divider"></span>
+        <span class="header-title">电量与收入预测</span>
+        <span class="header-subtitle">充电桩智慧运营</span>
+      </div>
+      <div class="header-right">
+        <span class="header-company">冀北实验室</span>
+      </div>
+    </header>
+    <main class="main-pred">
+      <div class="admin-container">
+        <div class="admin-container-card">
+          <div class="filter-bar-primary">
+            <div class="time-range-toolbar">
+              <select id="grainTop" class="grain-select" aria-label="时间颗粒度">
+                <option value="hour">小时</option>
+                <option value="week" selected>周</option>
+                <option value="day">日</option>
+                <option value="month">月</option>
+              </select>
+              <div id="panelWeek" class="grain-panel active">
+                <select id="yearTop" class="year-select" aria-label="年份">
+                  <option value="2024" selected>2024年</option>
+                  <option value="2025">2025年</option>
+                  <option value="2026">2026年</option>
+                </select>
+                <select id="weekStart" class="week-pill-select" aria-label="起始周"></select>
+                <span class="range-txt">至</span>
+                <select id="weekEnd" class="week-pill-select" aria-label="结束周"></select>
+              </div>
+              <div id="panelDay" class="grain-panel">
+                <div class="date-range-box">
+                  <input type="date" id="dateStart" />
+                  <span class="range-arrow">→</span>
+                  <input type="date" id="dateEnd" />
+                  <span class="cal-icon" title="">📅</span>
+                </div>
+              </div>
+              <div id="panelMonth" class="grain-panel">
+                <div class="month-range-box">
+                  <input type="month" id="monthStart" />
+                  <span class="range-arrow">→</span>
+                  <input type="month" id="monthEnd" />
+                  <span class="cal-icon">📅</span>
+                </div>
+              </div>
+              <div id="panelHour" class="grain-panel">
+                <div class="hour-range-box">
+                  <input type="date" id="hourDateStart" />
+                  <select id="hourStart" class="hour-sel" aria-label="起始时点"></select>
+                  <span class="range-txt">至</span>
+                  <input type="date" id="hourDateEnd" />
+                  <select id="hourEnd" class="hour-sel" aria-label="结束时点"></select>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="filter-bar" id="filterBar">
+            <div class="select-field">
+              <label>城市</label>
+              <div class="select-wrap" id="wrapCity">
+                <button type="button" class="select-trigger" id="trgCity" aria-expanded="false"><span id="lblCity"></span><span class="caret">▼</span></button>
+                <div class="select-dropdown" id="ddCity"></div>
+              </div>
+            </div>
+            <div class="select-field">
+              <label>站点类型</label>
+              <div class="select-wrap" id="wrapType">
+                <button type="button" class="select-trigger" id="trgType" aria-expanded="false"><span id="lblType"></span><span class="caret">▼</span></button>
+                <div class="select-dropdown" id="ddType"></div>
+              </div>
+            </div>
+            <div class="select-field">
+              <label>充电站</label>
+              <div class="select-wrap" id="wrapStation">
+                <button type="button" class="select-trigger" id="trgStation" aria-expanded="false"><span id="lblStation"></span><span class="caret">▼</span></button>
+                <div class="select-dropdown" id="ddStation"></div>
+              </div>
+            </div>
+            <span class="hint" id="filterHint" style="margin:0;align-self:center">日维度不含当天；周维度不含本周；最长1年不跨年</span>
+          </div>
+          <div class="content">
+            <div class="pred-layout">
+              <div>
+                <div class="tabs" id="predKindTabs">
+                  <button type="button" class="tab active" data-pkind="energy">电量预测</button>
+                  <button type="button" class="tab" data-pkind="revenue">收入预测</button>
+                </div>
+                <div class="card pred-params-wrap">
+                  <h2 id="predParamsTitle">电量预测参数设置</h2>
+                  <div class="pred-params-row1" id="predParamsRow1">
+                    <div class="pred-field-inline">
+                      <label>电价模式</label>
+                      <select id="priceMode"><option value="unified">统一电价</option><option value="tou">分时电价</option></select>
+                    </div>
+                    <div class="pred-field-inline" id="predWrapUnifiedPrice">
+                      <label>电价（元/度）</label>
+                      <input type="number" step="0.0001" id="inpPriceU" value="0.4812" />
+                    </div>
+                    <div class="pred-field-inline" id="predWrapFeeSingle">
+                      <label>服务费（元/度）</label>
+                      <input type="number" step="0.0001" id="inpFee" value="0.3" />
+                    </div>
+                    <div class="pred-field-inline">
+                      <label>优惠策略</label>
+                      <select id="discMode">
+                        <option value="none" selected>无优惠</option>
+                        <option value="act">优惠活动</option>
+                        <option value="svcTou">时段服务费调整</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="predBlockTouPrices" class="pred-sub-block" style="display:none">
+                    <div class="pred-sub-title">分时电价设置</div>
+                    <div class="pred-tou-grid">
+                      <div><label>谷段电价</label><input type="number" step="0.0001" id="pG" value="0.3182" /></div>
+                      <div><label>平段电价</label><input type="number" step="0.0001" id="pP" value="0.7554" /></div>
+                      <div><label>峰段电价</label><input type="number" step="0.0001" id="pF" value="0.9231" /></div>
+                      <div><label>尖段电价</label><input type="number" step="0.0001" id="pJ" value="1.0441" /></div>
+                    </div>
+                  </div>
+                  <div id="predBlockDiscAct" class="pred-sub-block" style="display:none">
+                    <div class="pred-sub-title">优惠活动设置</div>
+                    <div class="pred-act-row">
+                      <div class="pred-field-inline"><label>优惠折扣(%)</label><input type="number" id="discRate" value="10" min="1" max="100" /></div>
+                      <div class="pred-field-inline"><label>开始日期</label><input type="date" id="discStart" /></div>
+                      <div class="pred-field-inline"><label>持续天数</label><input type="number" id="discDays" value="30" min="1" /></div>
+                    </div>
+                  </div>
+                  <div id="predBlockSvcFeeAdj" class="pred-sub-block" style="display:none">
+                    <div class="pred-sub-title">时段服务费调整</div>
+                    <div class="pred-tou-grid">
+                      <div><label>谷段服务费</label><input type="number" step="0.0001" id="sfG" value="0.3014" /></div>
+                      <div><label>平段服务费</label><input type="number" step="0.0001" id="sfP" value="0.3019" /></div>
+                      <div><label>峰段服务费</label><input type="number" step="0.0001" id="sfF" value="0.2947" /></div>
+                      <div><label>尖段服务费</label><input type="number" step="0.0001" id="sfJ" value="0.3008" /></div>
+                    </div>
+                    <div class="pred-act-row" style="margin-top:10px">
+                      <div class="pred-field-inline"><label>开始日期</label><input type="date" id="svcAdjStart" /></div>
+                      <div class="pred-field-inline"><label>持续天数</label><input type="number" id="svcAdjDays" value="30" min="1" /></div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn-predict-full" id="btnPredict">开始预测 &gt;</button>
+                </div>
+                <div class="card">
+                  <h2>预测结果趋势</h2>
+                  <p class="hint" id="predChartHint">绿：实际/历史同期；橙虚线：原价预测；蓝虚线：调价预测。小时级展示未来24小时逐时曲线，可与历史同期小时对比。</p>
+                  <div class="chart-wrap tall"><canvas id="chartPred"></canvas></div>
+                  <div class="pred-hour-extra" id="predHourBlock" style="display:none">
+                    <strong style="color:var(--color-primary)">小时级明细</strong>（未来24小时电量/收入与历史同期小时对比，单位与上方预测类型一致）
+                    <table class="pred-hour-table" id="predHourTable"><thead><tr id="predHourHead"></tr></thead><tbody><tr id="predHourRowPred"></tr><tr id="predHourRowHist"></tr></tbody></table>
+                  </div>
+                </div>
+                <div class="card">
+                  <h2>预测记录（最多15条）</h2>
+                  <div class="basic-table-container" style="overflow-x:auto">
+                  <table class="data-table" id="tblPred">
+                    <thead><tr><th>预测日期</th><th>电价</th><th>服务费</th><th>优惠</th><th>预测值</th><th>环比</th><th>操作</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                  </div>
+                  <div class="pagination" id="pagPred"></div>
+                </div>
+              </div>
+              <aside class="card" style="margin:0;height:fit-content;position:sticky;top:12px">
+                <h2 style="margin-top:0">运营策略建议</h2>
+                <p class="hint">按城市/站类型/站点筛选联动</p>
+                <div id="strategyList"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+(function () {
+  const CITIES = ["张家口","承德","唐山","秦皇岛","廊坊"];
+  const TYPES = ["高速站","城市公共站","重卡站","单位内部站","公交站"];
+  const STATIONS = [
+    { id:"s1", name:"张家口桥东区快充站A", city:"张家口", type:"城市公共站" },
+    { id:"s2", name:"张家口高速服务区北站", city:"张家口", type:"高速站" },
+    { id:"s3", name:"承德双桥区公共站", city:"承德", type:"城市公共站" },
+    { id:"s4", name:"唐山重卡专用站", city:"唐山", type:"重卡站" },
+    { id:"s5", name:"秦皇岛公交枢纽站", city:"秦皇岛", type:"公交站" },
+    { id:"s6", name:"廊坊单位园区站", city:"廊坊", type:"单位内部站" },
+  ];
+  let state = {
+    cities: [...CITIES],
+    types: [...TYPES],
+    stationId: STATIONS[0].id,
+    stationIds: STATIONS.map(s => s.id),
+    predPage: 1,
+    predRecords: [],
+    predKind: "energy"
+  };
+  const strategyStatus = {};
+  let charts = { pred: null };
+
+  function el(id) { return document.getElementById(id); }
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+  function fmtLocalYMD(d) {
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function isoWeekMonday(year, week) {
+    const jan4 = new Date(year, 0, 4);
+    const day = jan4.getDay() || 7;
+    const monday = new Date(jan4);
+    monday.setDate(jan4.getDate() - day + 1);
+    monday.setDate(monday.getDate() + (week - 1) * 7);
+    return monday;
+  }
+  function isoWeekSunday(year, week) {
+    const m = isoWeekMonday(year, week);
+    const s = new Date(m);
+    s.setDate(m.getDate() + 6);
+    return s;
+  }
+  function fillWeekSelect(sel, value) {
+    sel.innerHTML = "";
+    for (let w = 1; w <= 53; w++) {
+      const opt = document.createElement("option");
+      opt.value = w;
+      opt.textContent = "第" + w + "周";
+      if (w === value) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+  function fillHourSelect(sel, value) {
+    sel.innerHTML = "";
+    for (let h = 0; h < 24; h++) {
+      const opt = document.createElement("option");
+      opt.value = h;
+      opt.textContent = pad2(h) + ":00";
+      if (h === value) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+  function syncLegacyDatesFromGrain() {
+    const g = el("grainTop").value;
+    if (g === "week") {
+      const y = +el("yearTop").value;
+      const ws = +el("weekStart").value, we = +el("weekEnd").value;
+      const w0 = Math.min(ws, we), w1 = Math.max(ws, we);
+      el("dateStart").value = fmtLocalYMD(isoWeekMonday(y, w0));
+      el("dateEnd").value = fmtLocalYMD(isoWeekSunday(y, w1));
+    } else if (g === "month") {
+      const ms = el("monthStart").value;
+      const me = el("monthEnd").value;
+      const d0 = new Date(ms + "-01T12:00:00");
+      const d1 = new Date(me + "-01T12:00:00");
+      const last = new Date(d1.getFullYear(), d1.getMonth() + 1, 0);
+      el("dateStart").value = fmtLocalYMD(d0);
+      el("dateEnd").value = fmtLocalYMD(last);
+    } else if (g === "hour") {
+      el("dateStart").value = el("hourDateStart").value;
+      el("dateEnd").value = el("hourDateEnd").value;
+    }
+  }
+  function predIsHour() { return el("grainTop").value === "hour"; }
+  function hourRangeCount() {
+    const t0 = new Date(el("hourDateStart").value + "T" + pad2(+el("hourStart").value) + ":00:00");
+    const t1 = new Date(el("hourDateEnd").value + "T" + pad2(+el("hourEnd").value) + ":00:00");
+    if (t1 < t0) return 1;
+    return Math.min(Math.round((t1 - t0) / 3600000) + 1, 168);
+  }
+  function updateGrainPanels() {
+    const g = el("grainTop").value;
+    document.querySelectorAll(".grain-panel").forEach(function (p) { p.classList.remove("active"); });
+    if (g === "hour") el("panelHour").classList.add("active");
+    else if (g === "week") el("panelWeek").classList.add("active");
+    else if (g === "day") el("panelDay").classList.add("active");
+    else if (g === "month") el("panelMonth").classList.add("active");
+    syncLegacyDatesFromGrain();
+  }
+  function initTimeRangePanels() {
+    el("grainTop").addEventListener("change", function () {
+      updateGrainPanels();
+      renderPredChart(predIsHour());
+    });
+    updateGrainPanels();
+  }
+
+  function initDates() {
+    const end = new Date();
+    end.setDate(end.getDate() - 2);
+    const start = new Date(end);
+    start.setDate(start.getDate() - 20);
+    el("dateEnd").value = fmtLocalYMD(end);
+    el("dateStart").value = fmtLocalYMD(start);
+    el("monthStart").value = end.getFullYear() + "-" + pad2(end.getMonth() + 1);
+    el("monthEnd").value = el("monthStart").value;
+    el("hourDateStart").value = fmtLocalYMD(start);
+    el("hourDateEnd").value = fmtLocalYMD(end);
+    fillHourSelect(el("hourStart"), 8);
+    fillHourSelect(el("hourEnd"), 18);
+    fillWeekSelect(el("weekStart"), 48);
+    fillWeekSelect(el("weekEnd"), 52);
+    const ds = new Date();
+    el("discStart").value = fmtLocalYMD(ds);
+    el("svcAdjStart").value = fmtLocalYMD(ds);
+  }
+
+  function updatePredParamsLayout() {
+    const pm = el("priceMode").value;
+    const dm = el("discMode").value;
+    const title = el("predParamsTitle");
+    if (title) title.textContent = state.predKind === "energy" ? "电量预测参数设置" : "收入预测参数设置";
+    el("predBlockTouPrices").style.display = pm === "tou" ? "block" : "none";
+    el("predBlockDiscAct").style.display = dm === "act" ? "block" : "none";
+    el("predBlockSvcFeeAdj").style.display = dm === "svcTou" ? "block" : "none";
+    el("predWrapUnifiedPrice").style.display = pm === "unified" ? "" : "none";
+    el("predWrapFeeSingle").style.display = pm === "unified" && dm === "svcTou" ? "none" : "";
+    el("priceMode").classList.toggle("pred-select-active", pm === "tou");
+    el("discMode").classList.toggle("pred-select-active", dm !== "none");
+  }
+
+  function filteredStationsForFilter() {
+    return STATIONS.filter(s => state.cities.includes(s.city) && state.types.includes(s.type));
+  }
+  function syncStationIdsFromFilter() {
+    const list = filteredStationsForFilter();
+    const ids = list.map(s => s.id);
+    state.stationIds = state.stationIds.filter(id => ids.includes(id));
+    if (!state.stationIds.length && list.length) state.stationIds = ids.slice();
+    state.stationId = state.stationIds[0] || (list[0] && list[0].id) || "";
+  }
+  function updateFilterTriggerLabels() {
+    el("lblCity").textContent = state.cities.length ? state.cities.length + "个城市" : "选择城市";
+    el("lblType").textContent = state.types.length ? state.types.length + "种类型" : "选择站点类型";
+    el("lblStation").textContent = state.stationIds.length ? state.stationIds.length + "个充电站" : "选择充电站";
+  }
+  function closeAllFilterDd() {
+    document.querySelectorAll("#filterBar .select-dropdown.show").forEach(d => d.classList.remove("show"));
+    document.querySelectorAll("#filterBar .select-trigger.open").forEach(t => {
+      t.classList.remove("open");
+      t.setAttribute("aria-expanded", "false");
+    });
+  }
+  function onStationFilterApplied() {
+    renderStrategies();
+  }
+  function bindFilterDd(wrapId, ddId, trgId, renderFn) {
+    const dd = el(ddId), trg = el(trgId);
+    trg.addEventListener("click", e => {
+      e.stopPropagation();
+      const willOpen = !dd.classList.contains("show");
+      closeAllFilterDd();
+      if (willOpen) {
+        dd.classList.add("show");
+        trg.classList.add("open");
+        trg.setAttribute("aria-expanded", "true");
+        renderFn();
+        const inp = dd.querySelector(".dd-search");
+        if (inp) inp.focus();
+      }
+    });
+    dd.addEventListener("click", e => e.stopPropagation());
+  }
+  function renderCityDd() {
+    const dd = el("ddCity");
+    const q = dd._q || "";
+    dd.innerHTML =
+      '<input type="text" class="dd-search" placeholder="搜索..." />' +
+      '<div class="dd-actions"><button type="button" data-act="all">全选</button><button type="button" data-act="inv">反选</button></div>' +
+      '<div class="dd-list" id="cityListHost"></div>' +
+      '<div class="dd-footer"><button type="button" class="btn-ok" id="cityOk">确定</button></div>';
+    dd.querySelector(".dd-search").value = q;
+    dd.querySelector(".dd-search").addEventListener("input", function () {
+      dd._q = this.value;
+      fillCityChecks();
+    });
+    dd.querySelector('[data-act="all"]').onclick = () => { dd.querySelectorAll(".cb-city").forEach(c => { c.checked = true; }); };
+    dd.querySelector('[data-act="inv"]').onclick = () => { dd.querySelectorAll(".cb-city").forEach(c => { c.checked = !c.checked; }); };
+    function fillCityChecks() {
+      const term = (dd._q || "").trim();
+      el("cityListHost").innerHTML = CITIES.filter(c => !term || c.includes(term)).map(c => {
+        const ck = state.cities.includes(c) ? " checked" : "";
+        return `<label class="dd-item"><input type="checkbox" class="cb-city" value="${c}"${ck} /><span>${c}市</span></label>`;
+      }).join("");
+    }
+    fillCityChecks();
+    el("cityOk").onclick = () => {
+      state.cities = Array.from(dd.querySelectorAll(".cb-city:checked")).map(x => x.value);
+      if (!state.cities.length) { alert("请至少选择一个城市"); return; }
+      syncStationIdsFromFilter();
+      updateFilterTriggerLabels();
+      closeAllFilterDd();
+      onStationFilterApplied();
+    };
+  }
+  function renderTypeDd() {
+    const dd = el("ddType");
+    const q = dd._q || "";
+    dd.innerHTML =
+      '<input type="text" class="dd-search" placeholder="搜索..." />' +
+      '<div class="dd-actions"><button type="button" data-act="all">全选</button><button type="button" data-act="inv">反选</button></div>' +
+      '<div class="dd-list" id="typeListHost"></div>' +
+      '<div class="dd-footer"><button type="button" class="btn-ok" id="typeOk">确定</button></div>';
+    dd.querySelector(".dd-search").value = q;
+    dd.querySelector(".dd-search").addEventListener("input", function () {
+      dd._q = this.value;
+      fillTypeChecks();
+    });
+    dd.querySelector('[data-act="all"]').onclick = () => { dd.querySelectorAll(".cb-type").forEach(c => { c.checked = true; }); };
+    dd.querySelector('[data-act="inv"]').onclick = () => { dd.querySelectorAll(".cb-type").forEach(c => { c.checked = !c.checked; }); };
+    function fillTypeChecks() {
+      const term = (dd._q || "").trim();
+      el("typeListHost").innerHTML = TYPES.filter(t => !term || t.includes(term)).map(t => {
+        const ck = state.types.includes(t) ? " checked" : "";
+        return `<label class="dd-item"><input type="checkbox" class="cb-type" value="${t}"${ck} /><span>${t}</span></label>`;
+      }).join("");
+    }
+    fillTypeChecks();
+    el("typeOk").onclick = () => {
+      state.types = Array.from(dd.querySelectorAll(".cb-type:checked")).map(x => x.value);
+      if (!state.types.length) { alert("请至少选择一种站点类型"); return; }
+      syncStationIdsFromFilter();
+      updateFilterTriggerLabels();
+      closeAllFilterDd();
+      onStationFilterApplied();
+    };
+  }
+  function renderStationDd() {
+    const dd = el("ddStation");
+    const q = dd._q || "";
+    const list = filteredStationsForFilter();
+    dd.innerHTML =
+      '<input type="text" class="dd-search" placeholder="搜索..." />' +
+      '<div class="dd-actions"><button type="button" data-act="all">全选</button><button type="button" data-act="inv">反选</button></div>' +
+      '<div class="dd-list" id="stListHost"></div>' +
+      '<div class="dd-footer"><button type="button" class="btn-ok" id="stOk">确定</button></div>';
+    dd.querySelector(".dd-search").value = q;
+    dd.querySelector(".dd-search").addEventListener("input", function () {
+      dd._q = this.value;
+      fillStChecks();
+    });
+    dd.querySelector('[data-act="all"]').onclick = () => { dd.querySelectorAll(".cb-st").forEach(c => { c.checked = true; }); };
+    dd.querySelector('[data-act="inv"]').onclick = () => { dd.querySelectorAll(".cb-st").forEach(c => { c.checked = !c.checked; }); };
+    function fillStChecks() {
+      const term = (dd._q || "").trim().toLowerCase();
+      el("stListHost").innerHTML = list.filter(s => !term || s.name.toLowerCase().includes(term)).map(s => {
+        const ck = state.stationIds.includes(s.id) ? " checked" : "";
+        return `<label class="dd-item"><input type="checkbox" class="cb-st" value="${s.id}"${ck} /><span>${s.name}</span></label>`;
+      }).join("") || '<div style="padding:16px;color:#999;font-size:13px;text-align:center">无匹配充电站</div>';
+    }
+    fillStChecks();
+    el("stOk").onclick = () => {
+      state.stationIds = Array.from(dd.querySelectorAll(".cb-st:checked")).map(x => x.value);
+      if (!state.stationIds.length) { alert("请至少选择一个充电站"); return; }
+      state.stationId = state.stationIds[0];
+      updateFilterTriggerLabels();
+      closeAllFilterDd();
+      onStationFilterApplied();
+    };
+  }
+  function initFilterSelects() {
+    bindFilterDd("wrapCity", "ddCity", "trgCity", renderCityDd);
+    bindFilterDd("wrapType", "ddType", "trgType", renderTypeDd);
+    bindFilterDd("wrapStation", "ddStation", "trgStation", renderStationDd);
+  }
+  function refreshStationSelect() {
+    syncStationIdsFromFilter();
+    updateFilterTriggerLabels();
+  }
+
+  function renderStrategies() {
+    const st = STATIONS.find(s => s.id === state.stationId);
+    const blocks = [
+      { id: "st-0", cat: "电价优化", text: "结合尖峰平谷负荷，建议峰段电价上调2%-3%，谷段保持以引导负荷。" },
+      { id: "st-1", cat: "负荷引导", text: "小时级预测显示18-21时为峰，建议推出谷段预约充电优惠。" },
+      { id: "st-2", cat: "优惠策略", text: "历史满减对服务费敏感用户有效，建议折扣率88%-92%、周期15-30天。" },
+      { id: "st-3", cat: "站点运营", text: (st ? st.name : "选中站点") + " 近周波动偏大，建议检查设备与定价。" }
+    ];
+    el("strategyList").innerHTML = blocks.map(b => {
+      const stt = strategyStatus[b.id] || "";
+      return `
+      <div class="strategy-item ${stt}" data-sid="${b.id}">
+        <h4>${b.cat}</h4>
+        <div>${b.text}</div>
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button type="button" class="btn btn-sm btn-primary strat-adopt" data-id="${b.id}">采纳</button>
+          <button type="button" class="btn btn-sm btn-ghost strat-ignore" data-id="${b.id}">忽略</button>
+        </div>
+      </div>`;
+    }).join("");
+    el("strategyList").querySelectorAll(".strat-adopt").forEach(btn => {
+      btn.onclick = () => { strategyStatus[btn.dataset.id] = "adopted"; renderStrategies(); };
+    });
+    el("strategyList").querySelectorAll(".strat-ignore").forEach(btn => {
+      btn.onclick = () => { strategyStatus[btn.dataset.id] = "ignored"; renderStrategies(); };
+    });
+  }
+
+  function renderPredHourTable(isHour) {
+    const block = el("predHourBlock");
+    const hint = el("predChartHint");
+    if (!block || !hint) return;
+    if (!isHour) {
+      block.style.display = "none";
+      hint.textContent = "绿：实际/历史同期；黄虚线：原价预测；青虚线：调价预测。";
+      return;
+    }
+    block.style.display = "block";
+    hint.textContent = "小时级：横轴为所选时段内逐小时。绿：历史同期小时；黄虚线：原价预测；青虚线：调价预测。下表为逐时数值，可与曲线对照。";
+    const hLabel = state.predKind === "energy" ? "电量" : "收入";
+    const nh = Math.min(hourRangeCount(), 48);
+    const t0 = new Date(el("hourDateStart").value + "T" + pad2(+el("hourStart").value) + ":00:00");
+    const hours = Array.from({ length: nh }, function (_, i) {
+      const tt = new Date(t0);
+      tt.setHours(tt.getHours() + i);
+      return (tt.getMonth() + 1) + "/" + tt.getDate() + " " + tt.getHours() + "时";
+    });
+    el("predHourHead").innerHTML = "<th>项目</th>" + hours.map(function (h) { return "<th>" + h + "</th>"; }).join("");
+    const hist = Array.from({ length: nh }, function () { return (Math.random() * 30 + 35).toFixed(2); });
+    const pred = Array.from({ length: nh }, function () { return (Math.random() * 32 + 36).toFixed(2); });
+    el("predHourRowHist").innerHTML = "<td>" + hLabel + "·历史同期</td>" + hist.map(function (v) { return "<td>" + v + "</td>"; }).join("");
+    el("predHourRowPred").innerHTML = "<td>" + hLabel + "·调价预测</td>" + pred.map(function (v) { return "<td>" + v + "</td>"; }).join("");
+  }
+
+  function renderPredChart(isHour) {
+    var labels;
+    if (isHour) {
+      var n = hourRangeCount();
+      var t0 = new Date(el("hourDateStart").value + "T" + pad2(+el("hourStart").value) + ":00:00");
+      labels = [];
+      for (var i = 0; i < n; i++) {
+        var tt = new Date(t0);
+        tt.setHours(tt.getHours() + i);
+        labels.push((tt.getMonth() + 1) + "/" + tt.getDate() + " " + tt.getHours() + ":00");
+      }
+    } else {
+      labels = Array.from({ length: 14 }, function (_, i) { return "D" + (i + 1); });
+    }
+    const actual = labels.map(function () { return 40 + Math.random() * 30; });
+    const orig = labels.map(function (_, i) { return actual[i] * (0.92 + Math.random() * 0.06); });
+    const adj = labels.map(function (_, i) { return actual[i] * (1.02 + Math.random() * 0.08); });
+    if (charts.pred) charts.pred.destroy();
+    charts.pred = new Chart(el("chartPred").getContext("2d"), {
+      type: "line",
+      data: {
+        labels: labels,
+        datasets: [
+          { label: "实际/历史同期", data: actual, borderColor: "#0ab07a", borderWidth: 2, fill: false },
+          { label: "原价预测", data: orig, borderColor: "#d4a017", borderDash: [6,4], fill: false },
+          { label: "调价预测", data: adj, borderColor: "#016e6b", borderDash: [4,4], fill: false }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#6a778f" } } }, scales: {
+        x: { ticks: { color: "#6a778f", maxRotation: isHour && labels.length <= 12 ? 0 : 45 }, grid: { color: "#e8e8e8" } },
+        y: { ticks: { color: "#6a778f" }, grid: { color: "#e8e8e8" } }
+      }}
+    });
+    renderPredHourTable(isHour);
+  }
+
+  function renderPredTable() {
+    const tbody = el("tblPred").querySelector("tbody");
+    const per = 5;
+    const total = Math.max(1, Math.ceil(state.predRecords.length / per));
+    const slice = state.predRecords.slice((state.predPage - 1) * per, state.predPage * per);
+    tbody.innerHTML = slice.map((r, idx) => {
+      const g = r.chain;
+      const cls = g >= 0 ? "tag-up" : "tag-down";
+      const ar = g >= 0 ? "↑" : "↓";
+      const isNew = idx === 0 && state.predPage === 1;
+      return `<tr class="${isNew ? "record-new" : ""}">
+        <td>${r.date}</td><td>${r.price}</td><td>${r.fee}</td><td>${r.disc}</td>
+        <td>${r.val}</td><td class="${cls}">${ar} ${Math.abs(g).toFixed(1)}%</td>
+        <td><button type="button" class="btn btn-sm btn-ghost pred-del" data-idx="${r._idx}">删除</button></td>
+      </tr>`;
+    }).join("");
+    tbody.querySelectorAll(".pred-del").forEach(btn => {
+      btn.onclick = () => {
+        if (!confirm("确认删除该预测记录？")) return;
+        const i = +btn.dataset.idx;
+        state.predRecords = state.predRecords.filter(x => x._idx !== i);
+        state.predPage = 1;
+        renderPredTable();
+      };
+    });
+    el("pagPred").innerHTML = state.predRecords.length ? `第 ${state.predPage}/${total} 页 <button type="button" class="btn btn-sm btn-ghost" id="predPrev">上一页</button> <button type="button" class="btn btn-sm btn-ghost" id="predNext">下一页</button>` : "";
+    const pPrev = el("predPrev");
+    if (pPrev) pPrev.onclick = () => { if (state.predPage > 1) { state.predPage--; renderPredTable(); } };
+    const pNext = el("predNext");
+    if (pNext) pNext.onclick = () => { if (state.predPage < total) { state.predPage++; renderPredTable(); } };
+  }
+
+  function runPredict() {
+    const priceMode = el("priceMode").value;
+    const dm = el("discMode").value;
+    let priceStr = el("inpPriceU").value;
+    if (priceMode === "tou") priceStr = [el("pJ").value, el("pF").value, el("pP").value, el("pG").value].join("/");
+    let feeStr = el("inpFee").value;
+    if (dm === "svcTou") feeStr = [el("sfJ").value, el("sfF").value, el("sfP").value, el("sfG").value].join("/");
+    let disc = "无";
+    if (dm === "act") disc = el("discRate").value + "% " + el("discDays").value + "天";
+    else if (dm === "svcTou") disc = "时段服务费调整 " + el("svcAdjStart").value + " · " + el("svcAdjDays").value + "天";
+    const kind = state.predKind;
+    const valNum = kind === "energy" ? (800 + Math.random() * 400) : (120 + Math.random() * 60);
+    const unit = kind === "energy" ? "万kWh" : "万元";
+    const chain = (Math.random() - 0.4) * 12;
+    const rec = {
+      _idx: Date.now(),
+      date: new Date().toISOString().slice(0, 19).replace("T", " "),
+      price: priceStr,
+      fee: feeStr,
+      disc,
+      val: valNum.toFixed(2) + " " + unit,
+      chain
+    };
+    state.predRecords.unshift(rec);
+    if (state.predRecords.length > 15) state.predRecords.length = 15;
+    state.predPage = 1;
+    renderPredTable();
+    renderPredChart(predIsHour());
+    renderStrategies();
+  }
+
+  document.addEventListener("click", () => closeAllFilterDd());
+
+  el("priceMode").onchange = () => updatePredParamsLayout();
+  el("discMode").onchange = () => updatePredParamsLayout();
+
+  el("predKindTabs").querySelectorAll(".tab").forEach(t => {
+    t.onclick = () => {
+      el("predKindTabs").querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+      t.classList.add("active");
+      state.predKind = t.dataset.pkind;
+      updatePredParamsLayout();
+      renderPredChart(predIsHour());
+    };
+  });
+  el("btnPredict").onclick = runPredict;
+
+  initDates();
+  updatePredParamsLayout();
+  initTimeRangePanels();
+  ["yearTop", "weekStart", "weekEnd", "grainTop", "dateStart", "dateEnd", "monthStart", "monthEnd", "hourDateStart", "hourDateEnd", "hourStart", "hourEnd"].forEach(function (id) {
+    var node = el(id);
+    if (!node) return;
+    node.addEventListener("change", function () {
+      syncLegacyDatesFromGrain();
+      renderPredChart(predIsHour());
+    });
+  });
+  initFilterSelects();
+  refreshStationSelect();
+  renderPredChart(predIsHour());
+  renderPredTable();
+  renderStrategies();
+})();
+  </script>
+</body>
+</html>
